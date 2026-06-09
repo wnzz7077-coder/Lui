@@ -1,0 +1,86 @@
+import os
+import time
+import threading
+import http.server
+import socketserver
+import subprocess
+import re
+
+PORT = 8080
+DIRECTORY = "public_html"
+
+# Memastikan folder ada
+if not os.path.exists(DIRECTORY):
+    os.makedirs(DIRECTORY)
+
+def start_server():
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=DIRECTORY, **kwargs)
+    
+    Handler.log_message = lambda self, format, *args: None 
+    with socketserver.TCPServer(("", PORT), Handler) as httpd:
+        httpd.serve_forever()
+
+# TAMPILAN AWAL
+print("[ Lui Upload Url ]")
+print("Wait for User ...")
+print("(Paste script HTML kamu. Ketik kata 'SELESAI' di baris baru jika sudah siap)\n")
+
+html_content = []
+while True:
+    try:
+        line = input()
+        if line.strip() == "SELESAI":
+            break
+        html_content.append(line)
+    except EOFError:
+        break
+
+# Simpan kode menjadi web instan
+with open(os.path.join(DIRECTORY, "index.html"), "w", encoding="utf-8") as f:
+    f.write("\n".join(html_content))
+
+# TAMPILAN PROSES
+print("\n[ Lui Upload Url ]")
+print("Wait a moment \n")
+time.sleep(1)
+print("[Memindai....]\n")
+
+# Nyalakan server lokal di background
+threading.Thread(target=start_server, daemon=True).start()
+
+# Nyalakan SSH Tunnel agar bisa diakses siapapun (Public HTTPS)
+try:
+    # Menghubungkan port lokal ke server publik localhost.run
+    ssh_cmd = ["ssh", "-o", "StrictHostKeyChecking=no", "-R", f"80:localhost:{PORT}", "nokey@localhost.run"]
+    process = subprocess.Popen(ssh_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    
+    https_link = "Memproses link publik..."
+    
+    # Mencari link HTTPS yang diberikan oleh server tunnel
+    for line in process.stdout:
+        if "http" in line:
+            match = re.search(r'(https://[a-zA-Z0-9.-]+)', line)
+            if match:
+                https_link = match.group(1)
+                break
+
+    # HASIL AKHIR
+    print(f"[link web nya : {https_link} ]")
+    print(f"[IP web nya   : Server Publik (Terhubung via SSH Tunnel) ]\n")
+    
+    print("=====================================================")
+    print("STATUS: 100% ONLINE, PUBLIK, DAN BISA DIAKSES SIAPAPUN")
+    print("CATATAN: Jangan tutup terminal ini. Jika ditutup/HP mati, web akan mati.")
+    print("Tekan Ctrl+C untuk mematikan server.")
+    print("=====================================================")
+    
+    # Menahan skrip agar tidak langsung tertutup
+    process.wait()
+
+except FileNotFoundError:
+    print("\n[EROR] Komponen SSH tidak ditemukan!")
+    print("Solusi: Instal SSH. Jika di Termux ketik: pkg install openssh -y")
+except KeyboardInterrupt:
+    print("\n\n[ Server dimatikan. Akses publik telah diputus. ]")
